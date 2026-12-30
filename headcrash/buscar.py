@@ -10,6 +10,7 @@ import subprocess
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from itertools import chain
 from typing import Any
 from urllib.request import url2pathname
 
@@ -54,7 +55,8 @@ def recorrer(raices: list[str], cerradas: list[str], limite: float = 0, saltar: 
                         cerradas.append(raiz)
                         return
                     tanda = frente[i:i + 512]
-                    for (carpeta, proyecto), hay in zip(tanda, hilos.map(_listar, [c for c, _ in tanda])):
+                    grupos = hilos.map(lambda g: [_listar(c) for c, _ in g], [tanda[j:j + 16] for j in range(0, len(tanda), 16)])          # de a una, los hilos pasan más tiempo turnándose que leyendo
+                    for (carpeta, proyecto), hay in zip(tanda, chain.from_iterable(grupos)):
                         if hay is None:
                             cerradas.append(carpeta)
                             continue
