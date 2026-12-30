@@ -1,0 +1,15 @@
+[project]
+name = "headcrash"
+version = "1.0.0"
+description = "Qué perdés si este disco se rompe hoy"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+
+[project.scripts]
+headcrash = "headcrash.__main__:main"
+
+[tool.setuptools.package-data]
+headcrash = ["*.html", "*.ico", "*.svg"]
+
+[tool.ruff]
+line-length = 260

@@ -1,0 +1,112 @@
+<p align="center"><a href="README.md"><img alt="Español" src="https://img.shields.io/badge/Espa%C3%B1ol-FF5224?style=for-the-badge"></a> <a href="README.en.md"><img alt="English" src="https://img.shields.io/badge/English-1B2233?style=for-the-badge"></a></p>
+
+<p align="center"><img src="docs/capturas/portada.es.png" alt="Si se muere hoy. Qué perderías si este disco se rompe ahora."></p>
+
+<h1 align="center">Headcrash</h1>
+
+<p align="center">
+  <a href="https://github.com/FW-MechBoy/headcrash/actions/workflows/pruebas.yml"><img alt="Pruebas" src="https://github.com/FW-MechBoy/headcrash/actions/workflows/pruebas.yml/badge.svg"></a>
+  <a href="https://www.python.org/downloads/"><img alt="Python 3.9+" src="https://img.shields.io/badge/Python-3.9%2B-C43A14"></a>
+  <a href="#instalarlo-en-windows"><img alt="Windows y Linux" src="https://img.shields.io/badge/Windows%20y%20Linux-C43A14"></a>
+  <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/badge/Licencia-MIT-C43A14"></a>
+</p>
+
+Los discos se rompen sin avisar. Headcrash mira el tuyo y te contesta una sola pregunta: **si se muere hoy, ¿qué perdés?** Fotos, documentos, bases de datos y proyectos de Git que no están copiados en ningún otro lado, con la carpeta donde está cada cosa.
+
+El nombre viene de *head crash*: cuando la cabeza de un disco toca el plato y lo raya.
+
+Es gratis, de código abierto y no pide cuentas ni claves. Solo lee: no copia ni cambia nada, y tus datos no salen de tu máquina.
+
+<img src="docs/capturas/ventana.es.png" alt="La ventana de Headcrash: lo que se perdería, y el plato del disco con la parte sin copia en naranja">
+
+## Cómo se usa
+
+Elegí un disco. Cada archivo queda en uno de tres grupos:
+
+- **Solo acá.** No encontré otra copia: se va con el disco.
+- **Con otra copia.** Está igual en otro disco, ya subió a la nube, o es un proyecto de Git con todo subido.
+- **Sin comprobar.** Está en una carpeta que se sincroniza, pero nadie confirma que haya terminado de subir.
+
+Dos carpetas en el mismo disco no cuentan como copia. C: y D: tampoco, si son el mismo disco por dentro.
+
+<img src="docs/capturas/donde.es.png" alt="Las carpetas con lo que se perdería, los proyectos sin subir y dónde está la otra copia de lo demás">
+
+## Instalarlo en Windows
+
+1. Bajá el [ZIP](https://github.com/FW-MechBoy/headcrash/archive/refs/heads/main.zip) y extraelo completo.
+2. Doble clic en `instalar.cmd`. No pide permiso de administrador: queda solo para tu usuario. Como lo bajaste de internet, Windows puede pedirte que confirmes.
+
+No hace falta tener Python: el instalador baja el oficial de python.org (11 MB), comprueba que sea el correcto y lo usa solo para esto. Después, buscá **Headcrash** en el menú Inicio. Para sacarlo: Aplicaciones instaladas, o `instalar.cmd -Quitar`.
+
+También queda el comando `headcrash`, para usarlo desde una terminal.
+
+## Instalarlo en Linux
+
+```
+git clone https://github.com/FW-MechBoy/headcrash.git
+sudo sh headcrash/instalar.sh
+```
+
+Después escribí `headcrash`. Con escritorio se abre en tu navegador; en un servidor, en la terminal. Usa el Python del sistema, 3.9 o más nuevo. Para sacarlo: `sudo sh /opt/headcrash/instalar.sh --quitar`.
+
+## Probalo sin instalar
+
+Con [Python 3.9](https://www.python.org/downloads/) o más nuevo, desde la carpeta del proyecto:
+
+```
+python -m headcrash
+```
+
+No hay bibliotecas que instalar. En Linux el comando suele ser `python3`. El idioma es el del sistema; con `--idioma es` o `--idioma en` lo elegís, y en la ventana hay un botón.
+
+## En la terminal
+
+```
+headcrash --consola
+```
+
+El mismo disco, a pantalla completa y por SSH. Con las flechas elegís cuál, y con ENTER lo mira.
+
+<img src="docs/capturas/consola.es.png" alt="El plato de Headcrash dibujado en una terminal, con lo que se perdería al lado">
+
+O preguntá directo:
+
+```
+headcrash C:
+headcrash /home
+headcrash C: --lista > sin-copia.txt
+```
+
+La última guarda la lista completa, un archivo por línea.
+
+## Dónde busca las copias
+
+| Dónde | Cómo lo comprueba |
+| --- | --- |
+| Otros discos, pendrives y carpetas de red conectados | Compara el tamaño y el contenido, aunque el nombre sea otro. En la red busca hasta un minuto por carpeta |
+| OneDrive y otras nubes integradas en Windows | Windows anota, archivo por archivo, si ya subió |
+| Dropbox, Google Drive, Nextcloud y Syncthing | Reconoce la carpeta. Si el sistema no confirma la subida, queda «sin comprobar» |
+| Git | Todo está en un servidor o en otro disco: sin commits pendientes, cambios sin guardar ni cambios apartados |
+| Programas de copia, como File History, Veeam, restic o Borg | Avisa que los encontró. No puede mirar adentro |
+
+Funciona en Windows 10, 11 y Server 2016 en adelante, y en Linux con Python 3.9 o más nuevo. Se probó en Windows 11, Ubuntu 26.04, Debian 12, Fedora 42 y Arch.
+
+## Lo que no puede asegurar
+
+- **«Con otra copia» no es lo mismo que tener un respaldo.** Una carpeta sincronizada también sincroniza lo que borrás.
+- **No ve lo que está solo en la web**, como Google Fotos o iCloud, ni un disco que no esté conectado.
+- **Una base de datos en marcha necesita su propia copia.** Te dice dónde está, no si la copia sirve.
+- **Para ir rápido compara el principio, el medio y el final de cada archivo**, no todo.
+- **Lo que tu usuario no puede abrir, no lo cuenta**, y te dice cuántas carpetas fueron.
+
+## Desarrollo
+
+La estructura, las pruebas y las reglas están en [docs/desarrollo.md](docs/desarrollo.md).
+
+## Quién lo hizo
+
+[FW-MechBoy](https://github.com/FW-MechBoy). Si te sirvió o encontraste un error, escribime por [LinkedIn](https://www.linkedin.com/in/landradeit).
+
+## Licencia
+
+Gratis para cualquier uso, también en tu trabajo: [MIT](LICENSE).
