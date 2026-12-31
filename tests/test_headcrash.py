@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -183,6 +184,33 @@ class Discos(unittest.TestCase):
         self.assertEqual(windows.leer_discos(struct.pack("<II", 2, 0) + struct.pack("<IIqq", 3, 0, 0, 1) + struct.pack("<IIqq", 1, 0, 0, 1)), {1, 3})
         self.assertEqual(windows.leer_discos(b""), frozenset())
         self.assertEqual(windows.leer_modelo(struct.pack("<5I", 0, 0, 0, 0, 24) + b"\0" * 4 + b"ACME  SSD 1TB  \0basura"), "ACME SSD 1TB")
+
+    def test_windows_un_disco_virtual_esta_donde_esta_su_archivo(self):
+        aparatos = {"C:": (17, 4), "Volume{c}": (17, 4), "V:": (15, 5), "W:": (15, 6), "Z:": (15, 7)}          # tipo de conexión y número que le da Windows
+
+        def pedir(volumen, orden, entrada=b""):
+            tipo, numero = aparatos[volumen]
+            return struct.pack("<II", 1, 0) + struct.pack("<IIqq", numero, 0, 0, 1) if orden == 0x560000 else bytes(28) + struct.pack("<II", tipo, 0)
+
+        with mock.patch.multiple(windows, _pedir=pedir, _anfitrion={"V:": "Volume{c}", "W:": "V:", "Z:": ""}.get):          # W: está adentro de V:, y el archivo de Z:, en la red
+            self.assertEqual([windows._fisicos(v) for v in ("C:", "V:", "W:", "Z:")], [{4}, {4}, {4}, frozenset()])
+
+    @unittest.skipUnless(os.name == "nt" and ctypes.windll.shell32.IsUserAnAdmin(), "conecta un disco virtual: necesita administrador")
+    def test_windows_junta_un_disco_virtual_de_verdad(self):
+        with tempfile.TemporaryDirectory() as d:
+            vhd, guion = os.path.join(d, "prueba.vhd"), Path(d, "guion.txt")
+
+            def diskpart(ordenes):
+                guion.write_text(ordenes, encoding="ascii")
+                subprocess.run(["diskpart", "/s", str(guion)], check=True, capture_output=True)
+
+            antes = {x for g in windows.discos() for x in g["todo"]}
+            try:
+                diskpart(f'create vdisk file="{vhd}" maximum=64 type=expandable\nselect vdisk file="{vhd}"\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick\nassign\n')
+                suyo = next(g for g in windows.discos() if set(g["todo"]) - antes)
+                self.assertIn(os.path.splitdrive(os.path.abspath(d))[0].upper() + "\\", suyo["todo"])
+            finally:
+                diskpart(f'select vdisk file="{vhd}"\ndetach vdisk\n')
 
     def test_linux_lee_los_montajes_sin_repetir(self):
         r = linux.leer_montajes("1 0 8:2 / / rw - ext4 /dev/sda2 rw\n2 1 8:2 / /var/x rw shared:1 - ext4 /dev/sda2 rw\n3 1 8:17 / /media/Mis\\040fotos rw - ext4 /dev/sdb1 rw\n4 1 0:9 / /nas rw - nfs4 nas:/fotos rw\nbasura\n")

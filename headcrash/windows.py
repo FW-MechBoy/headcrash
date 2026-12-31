@@ -9,6 +9,8 @@ import re
 import shutil
 import sqlite3
 import struct
+from collections.abc import Iterator
+from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +18,7 @@ from . import motor
 
 try:
     import winreg
-    from ctypes import wintypes
-except (ImportError, ValueError):          # las pruebas de este archivo también corren en Linux
+except ImportError:          # las pruebas de este archivo también corren en Linux
     winreg = None  # type: ignore[assignment]
 
 RED, CD = 4, 5
@@ -52,19 +53,58 @@ def leible(st: os.stat_result) -> bool:
     return not getattr(st, "st_file_attributes", 0) & SOLO_EN_LA_NUBE
 
 
-def _pedir(letra: str, orden: int, entrada: bytes = b"") -> bytes:
+@contextlib.contextmanager
+def _abierto(volumen: str) -> Iterator[int | None]:
     k = ctypes.WinDLL("kernel32")
     k.CreateFileW.restype = wintypes.HANDLE
     k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-    k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
     k.CloseHandle.argtypes = [wintypes.HANDLE]
-    h = k.CreateFileW(f"\\\\.\\{letra}:", 0, 3, None, 3, 0, None)          # sin pedir lectura del disco: solo sus datos
+    h = k.CreateFileW(f"\\\\.\\{volumen}", 0, 3, None, 3, 0, None)          # sin pedir lectura del disco: solo sus datos
     if h in (None, wintypes.HANDLE(-1).value):
-        return b""
+        yield None
+        return
+    try:
+        yield h
+    finally:
+        k.CloseHandle(h)
+
+
+def _pedir(volumen: str, orden: int, entrada: bytes = b"") -> bytes:
+    k = ctypes.WinDLL("kernel32")
+    k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
     salida, n = ctypes.create_string_buffer(4096), wintypes.DWORD()
-    bien = k.DeviceIoControl(h, orden, entrada, len(entrada), salida, len(salida), ctypes.byref(n), None)
-    k.CloseHandle(h)
-    return salida.raw[:n.value] if bien else b""
+    with _abierto(volumen) as h:
+        return salida.raw[:n.value] if h and k.DeviceIoControl(h, orden, entrada, len(entrada), salida, len(salida), ctypes.byref(n), None) else b""
+
+
+class _Dependencia(ctypes.Structure):
+    _fields_ = [("tipo", wintypes.DWORD * 2), ("formato", ctypes.c_byte * 20), ("nivel", wintypes.DWORD), ("aparato", wintypes.LPWSTR), ("anfitrion", wintypes.LPWSTR), ("volumen", wintypes.LPWSTR), ("ruta", wintypes.LPWSTR)]
+
+
+def _anfitrion(volumen: str) -> str:
+    """El volumen que guarda el archivo de un disco virtual. Vacío si está en la red o no se sabe."""
+    datos = ctypes.create_string_buffer(8192)
+    struct.pack_into("<I", datos, 0, 2)
+    with contextlib.suppress(OSError), _abierto(volumen) as h:
+        pedir = ctypes.WinDLL("virtdisk").GetStorageDependencyInformation
+        pedir.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+        if h and not pedir(h, 1, len(datos), datos, None) and struct.unpack_from("<I", datos, 4)[0]:
+            return (_Dependencia.from_buffer(datos, 8).anfitrion or "")[4:].rstrip("\\")
+    return ""
+
+
+def _es_virtual(volumen: str) -> bool:
+    """Si es un disco que en realidad es un archivo, como un VHD."""
+    d = _pedir(volumen, 0x2D1400, bytes(12))
+    return len(d) >= 32 and struct.unpack_from("<I", d, 28)[0] == 15
+
+
+def _fisicos(volumen: str) -> frozenset[int]:
+    """Los discos físicos donde está. Windows numera aparte a los virtuales, pero se pierden con el disco que guarda su archivo."""
+    if not _es_virtual(volumen):
+        return leer_discos(_pedir(volumen, 0x560000))
+    donde = _anfitrion(volumen)
+    return _fisicos(donde) if donde else frozenset()
 
 
 def leer_discos(d: bytes) -> frozenset[int]:
@@ -89,7 +129,7 @@ def discos() -> list[dict[str, Any]]:
             continue
         if clase == RED:
             red.append({"id": raiz, "nombre": raiz[:2], "modelo": "", "tam": 0, "red": True, "todo": [raiz], "raices": [], "bases": []})
-        elif ids := leer_discos(_pedir(letra, 0x560000)):          # si no se sabe en qué disco está, no sirve como prueba de copia
+        elif ids := _fisicos(f"{letra}:"):          # si no se sabe en qué disco está, no sirve como prueba de copia
             grupos.setdefault(ids, []).append(letra)
     juntos: list[tuple[set[int], list[str]]] = []
     for ids, letras in grupos.items():          # una letra repartida en dos discos los une
@@ -105,14 +145,16 @@ def discos() -> list[dict[str, Any]]:
     for ids, letras in sorted(juntos, key=lambda x: (del_sistema not in x[1], sorted(x[1]))):
         letras.sort()
         raices, bases, tam = [], [], 0
+        propias = [x for x in letras if not _es_virtual(f"{x}:")] or letras
         for letra in letras:
             raiz = f"{letra}:\\"
-            with contextlib.suppress(OSError):
-                tam += shutil.disk_usage(raiz).total
+            if letra in propias:
+                with contextlib.suppress(OSError):
+                    tam += shutil.disk_usage(raiz).total
             suyas = _del_sistema(raiz) if letra == del_sistema else [raiz]
             raices += suyas
             bases += [raiz, *(r for r in suyas if "\\Users\\" in r)]
-        salida.append({"id": letras[0], "nombre": " + ".join(f"{x}:" for x in letras), "modelo": leer_modelo(_pedir(letras[0], 0x2D1400, bytes(12))), "tam": tam, "red": False, "todo": [f"{x}:\\" for x in letras], "raices": raices, "bases": bases, "ids": sorted(ids)})
+        salida.append({"id": letras[0], "nombre": " + ".join(f"{x}:" for x in letras), "modelo": leer_modelo(_pedir(f"{propias[0]}:", 0x2D1400, bytes(12))), "tam": tam, "red": False, "todo": [f"{x}:\\" for x in letras], "raices": raices, "bases": bases, "ids": sorted(ids)})
     return salida + red
 
 
