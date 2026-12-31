@@ -96,6 +96,7 @@ Funciona en Windows 10, 11 y Server 2016 en adelante, y en Linux con Python 3.9 
 - **«Con otra copia» no es lo mismo que tener un respaldo.** Una carpeta sincronizada también sincroniza lo que borrás.
 - **No ve lo que está solo en la web**, como Google Fotos o iCloud, ni un disco que no esté conectado.
 - **Adentro de una máquina virtual no ve los discos de verdad.** Dos discos separados ahí pueden ser el mismo por debajo.
+- **Si no puede saber dónde está guardado un disco virtual, no lo muestra** ni lo cuenta como copia.
 - **Una base de datos en marcha necesita su propia copia.** Te dice dónde está, no si la copia sirve.
 - **Para ir rápido compara el principio, el medio y el final de cada archivo**, no todo.
 - **Lo que tu usuario no puede abrir, no lo cuenta**, y te dice cuántas carpetas fueron.

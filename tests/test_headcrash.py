@@ -186,31 +186,39 @@ class Discos(unittest.TestCase):
         self.assertEqual(windows.leer_modelo(struct.pack("<5I", 0, 0, 0, 0, 24) + b"\0" * 4 + b"ACME  SSD 1TB  \0basura"), "ACME SSD 1TB")
 
     def test_windows_un_disco_virtual_esta_donde_esta_su_archivo(self):
-        aparatos = {"C:": (17, 4), "Volume{c}": (17, 4), "V:": (15, 5), "W:": (15, 6), "Z:": (15, 7)}          # tipo de conexión y número que le da Windows
+        aparatos = {"C:": (17, 4), "Volume{c}": (17, 4), "V:": (15, 5), "W:": (15, 6), "X:": (15, 7), "Y:": (15, 8), "Z:": (15, 9), "D:": (11, 1)}          # tipo de conexión y número que le da Windows
 
         def pedir(volumen, orden, entrada=b""):
             tipo, numero = aparatos[volumen]
             return struct.pack("<II", 1, 0) + struct.pack("<IIqq", numero, 0, 0, 1) if orden == 0x560000 else bytes(28) + struct.pack("<II", tipo, 0)
 
-        with mock.patch.multiple(windows, _pedir=pedir, _anfitrion={"V:": "Volume{c}", "W:": "V:", "Z:": ""}.get):          # W: está adentro de V:, y el archivo de Z:, en la red
-            self.assertEqual([windows._fisicos(v) for v in ("C:", "V:", "W:", "Z:")], [{4}, {4}, {4}, frozenset()])
+        with mock.patch.multiple(windows, _pedir=pedir, _anfitriones={"V:": ["Volume{c}"], "W:": ["V:"], "X:": ["D:", "Volume{c}"], "Y:": ["D:", ""], "Z:": [None]}.get):
+            self.assertEqual([windows._fisicos(v) for v in ("C:", "V:")], [{4}, {4}])
+            self.assertEqual(windows._fisicos("W:"), {4}, "un disco virtual adentro de otro")
+            self.assertEqual(windows._fisicos("X:"), {1, 4}, "su archivo depende de otro que está en otro disco: se pierde con cualquiera de los dos")
+            self.assertEqual(windows._fisicos("Y:"), frozenset(), "si falta saber dónde está una parte, no sirve como prueba")
+            self.assertEqual(windows._fisicos("Z:"), {windows.EN_RED}, "su archivo está en la red: no se pierde con ningún disco de acá")
+
+    @unittest.skipUnless(os.name == "nt", "lee los discos de Windows")
+    def test_windows_muestra_su_disco_aunque_sea_virtual_y_no_sepa_donde_esta(self):
+        with mock.patch.multiple(windows, _es_virtual=lambda _: True, _anfitriones=lambda _: []):
+            self.assertEqual([g["todo"] for g in windows.discos() if not g["red"]], [[os.environ["SystemDrive"] + "\\"]])
 
     @unittest.skipUnless(os.name == "nt" and ctypes.windll.shell32.IsUserAnAdmin(), "conecta un disco virtual: necesita administrador")
     def test_windows_junta_un_disco_virtual_de_verdad(self):
         with tempfile.TemporaryDirectory() as d:
-            vhd, guion = os.path.join(d, "prueba.vhd"), Path(d, "guion.txt")
+            vhd, guion = os.path.join(os.path.realpath(d), "prueba.vhd"), Path(d, "guion.txt")
 
-            def diskpart(ordenes):
-                guion.write_text(ordenes, encoding="ascii")
-                subprocess.run(["diskpart", "/s", str(guion)], check=True, capture_output=True)
-
+            guion.write_text(f'create vdisk file="{vhd}" maximum=64 type=expandable\nselect vdisk file="{vhd}"\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick\nassign\n', encoding="ascii")
             antes = {x for g in windows.discos() for x in g["todo"]}
             try:
-                diskpart(f'create vdisk file="{vhd}" maximum=64 type=expandable\nselect vdisk file="{vhd}"\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick\nassign\n')
+                r = subprocess.run(["diskpart", "/s", str(guion)], check=False, capture_output=True, text=True, errors="replace")
+                self.assertEqual(r.returncode, 0, r.stdout)
                 suyo = next(g for g in windows.discos() if set(g["todo"]) - antes)
                 self.assertIn(os.path.splitdrive(os.path.abspath(d))[0].upper() + "\\", suyo["todo"])
             finally:
-                diskpart(f'select vdisk file="{vhd}"\ndetach vdisk\n')
+                # no con diskpart: Microsoft pide 15 segundos entre dos usos seguidos
+                subprocess.run(["powershell", "-NoProfile", "-Command", f"Dismount-DiskImage -ImagePath '{vhd}' -ErrorAction Stop"], check=True)
 
     def test_linux_lee_los_montajes_sin_repetir(self):
         r = linux.leer_montajes("1 0 8:2 / / rw - ext4 /dev/sda2 rw\n2 1 8:2 / /var/x rw shared:1 - ext4 /dev/sda2 rw\n3 1 8:17 / /media/Mis\\040fotos rw - ext4 /dev/sdb1 rw\n4 1 0:9 / /nas rw - nfs4 nas:/fotos rw\nbasura\n")

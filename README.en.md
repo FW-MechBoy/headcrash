@@ -96,6 +96,7 @@ It works on Windows 10, 11 and Server 2016 onwards, and on Linux with Python 3.9
 - **“Copied elsewhere” is not a backup.** A synced folder also syncs what you delete.
 - **It can't see what is only on the web**, like Google Photos or iCloud, or a drive that is not plugged in.
 - **Inside a virtual machine it can't see the real drives.** Two separate drives there may be the same one underneath.
+- **If it can't tell where a virtual disk is stored, it doesn't list it** or count it as a copy.
 - **A running database needs its own backup.** It tells you where the database is, not whether the backup works.
 - **To be fast it compares the start, the middle and the end of each file**, not all of it.
 - **What your user can't open is not counted**, and it tells you how many folders that was.

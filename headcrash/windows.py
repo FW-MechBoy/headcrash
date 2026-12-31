@@ -22,6 +22,7 @@ except ImportError:          # las pruebas de este archivo también corren en Li
     winreg = None  # type: ignore[assignment]
 
 RED, CD = 4, 5
+EN_RED = -1          # el «disco» de los discos virtuales que se guardan en la red
 CUENTA_INTERNA = re.compile(r"^(temp|umfd-\d+|dwm-\d+|defaultapppool|wsiaccount|\.net .*)(\..*)?$", re.IGNORECASE)
 SOLO_EN_LA_NUBE = 0x400000 | 0x40000 | 0x1000          # abrirlo lo descargaría
 SUBIDO = 0x8
@@ -81,16 +82,17 @@ class _Dependencia(ctypes.Structure):
     _fields_ = [("tipo", wintypes.DWORD * 2), ("formato", ctypes.c_byte * 20), ("nivel", wintypes.DWORD), ("aparato", wintypes.LPWSTR), ("anfitrion", wintypes.LPWSTR), ("volumen", wintypes.LPWSTR), ("ruta", wintypes.LPWSTR)]
 
 
-def _anfitrion(volumen: str) -> str:
-    """El volumen que guarda el archivo de un disco virtual. Vacío si está en la red o no se sabe."""
+def _anfitriones(volumen: str) -> list[str | None]:
+    """Los volúmenes que guardan los archivos de un disco virtual: pueden ser varios si uno depende de otro. None es la red, y vacío, que no se sabe."""
     datos = ctypes.create_string_buffer(8192)
     struct.pack_into("<I", datos, 0, 2)
     with contextlib.suppress(OSError), _abierto(volumen) as h:
         pedir = ctypes.WinDLL("virtdisk").GetStorageDependencyInformation
         pedir.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
-        if h and not pedir(h, 1, len(datos), datos, None) and struct.unpack_from("<I", datos, 4)[0]:
-            return (_Dependencia.from_buffer(datos, 8).anfitrion or "")[4:].rstrip("\\")
-    return ""
+        if h and not pedir(h, 1, len(datos), datos, None):
+            partes = (_Dependencia * struct.unpack_from("<I", datos, 4)[0]).from_buffer(datos, 8)
+            return [None if p.tipo[0] & 8 else (p.anfitrion or "")[4:].rstrip("\\") for p in partes]
+    return []
 
 
 def _es_virtual(volumen: str) -> bool:
@@ -100,11 +102,11 @@ def _es_virtual(volumen: str) -> bool:
 
 
 def _fisicos(volumen: str) -> frozenset[int]:
-    """Los discos físicos donde está. Windows numera aparte a los virtuales, pero se pierden con el disco que guarda su archivo."""
+    """Los discos físicos donde está. Windows numera aparte a los virtuales, pero se pierden con los discos que guardan sus archivos."""
     if not _es_virtual(volumen):
         return leer_discos(_pedir(volumen, 0x560000))
-    donde = _anfitrion(volumen)
-    return _fisicos(donde) if donde else frozenset()
+    partes = [frozenset({EN_RED}) if h is None else _fisicos(h) if h else frozenset() for h in _anfitriones(volumen)]
+    return frozenset().union(*partes) if all(partes) else frozenset()
 
 
 def leer_discos(d: bytes) -> frozenset[int]:
@@ -121,6 +123,7 @@ def discos() -> list[dict[str, Any]]:
     """Los discos físicos, con sus letras. C: y D: pueden ser el mismo disco: si se rompe, se van juntas."""
     _preparar()
     k = ctypes.WinDLL("kernel32")
+    del_sistema = os.environ.get("SystemDrive", "C:")[0].upper()
     mapa, grupos, red = k.GetLogicalDrives(), {}, []  # type: ignore[var-annotated]
     for i in range(26):
         letra = chr(65 + i)
@@ -129,7 +132,7 @@ def discos() -> list[dict[str, Any]]:
             continue
         if clase == RED:
             red.append({"id": raiz, "nombre": raiz[:2], "modelo": "", "tam": 0, "red": True, "todo": [raiz], "raices": [], "bases": []})
-        elif ids := _fisicos(f"{letra}:"):          # si no se sabe en qué disco está, no sirve como prueba de copia
+        elif ids := _fisicos(f"{letra}:") or (leer_discos(_pedir(f"{letra}:", 0x560000)) if letra == del_sistema else None):          # si no se sabe en qué disco está, no sirve como prueba de copia; el de Windows se muestra igual
             grupos.setdefault(ids, []).append(letra)
     juntos: list[tuple[set[int], list[str]]] = []
     for ids, letras in grupos.items():          # una letra repartida en dos discos los une
@@ -140,7 +143,6 @@ def discos() -> list[dict[str, Any]]:
             else:
                 resto.append(otro)
         juntos = [*resto, unidos]
-    del_sistema = os.environ.get("SystemDrive", "C:")[0].upper()
     salida = []
     for ids, letras in sorted(juntos, key=lambda x: (del_sistema not in x[1], sorted(x[1]))):
         letras.sort()
