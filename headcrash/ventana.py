@@ -29,7 +29,8 @@ def _navegador(url: str) -> bool:
             if (ruta := Path(base) / programa).exists():
                 # de invitado: sin historial ni los avisos de bienvenida del navegador, que tapan la ventana
                 perfil = Path(os.environ.get("LOCALAPPDATA", base)) / "Headcrash" / "ventana"
-                subprocess.Popen([str(ruta), f"--app={url}", f"--user-data-dir={perfil}", "--window-size=1280,860", "--guest", "--no-first-run", "--no-default-browser-check"])
+                subprocess.Popen([str(ruta), f"--app={url}", f"--user-data-dir={perfil}", "--window-size=1280,860", "--guest", "--no-first-run", "--no-default-browser-check",
+                                  "--disable-features=CalculateNativeWinOcclusion"])          # sin esto, si nace tapada por otra ventana queda negra
                 return True
     return webbrowser.open(url)
 
@@ -38,12 +39,21 @@ class Ventana:
     def __init__(self, equipo: Any, idioma: str, sistema: Any) -> None:
         self.equipo, self.idioma, self.sistema, self.t = equipo, idioma, sistema, equipo.t
         self.clave, self.candado = secrets.token_urlsafe(24), threading.Lock()
-        self.limite, self.cierre, self.vista, self.leido, self.error = 0.0, 0.0, False, False, ""
+        self.limite, self.cierre, self.vista, self.leido = 0.0, 0.0, False, False
+        self.falla: Exception | None = None
         self.tarea: Tarea | None = None
         self.mirando = ""
+        self.nombres: dict[str, str] = {}
+
+    def motivo(self) -> str:
+        """La última falla, en el idioma de ahora y sin el «No se pudo»: eso ya va en grande."""
+        return textos.decir({**self.t, "error": "{}"}, self.falla) if self.falla else ""
+
+    def palabras(self) -> dict[str, Any]:
+        return {**self.t["ui"], "fallo": self.t["fallo"], "falla": self.motivo()}
 
     def pagina(self) -> str:
-        datos = json.dumps(self.t["ui"], ensure_ascii=False).replace("<", "\\u003c")
+        datos = json.dumps(self.palabras()).replace("<", "\\u003c")
         return Path(__file__).with_name("pagina.html").read_text(encoding="utf-8").replace("__IDIOMA__", self.idioma).replace("__TEXTOS__", datos)
 
     def senal(self, ruta: str) -> None:
@@ -58,37 +68,46 @@ class Ventana:
     def leer(self) -> None:
         try:
             self.equipo.leer()
-            self.leido = True
         except Exception as e:  # noqa: BLE001 - la persona solo ve la ventana: cualquier falla se dice ahí
-            self.error = textos.decir(self.t, e)
+            self.falla = e
+        self.leido = True
 
     def inicio(self) -> dict[str, Any]:
-        return {"listo": self.leido, "error": self.error, "discos": [textos.disco(self.t, d) for d in self.equipo.propios()]}
+        """Los discos, y cuál se está mirando si la página se recargó en el medio."""
+        return {"listo": self.leido, "falla": self.motivo(), "discos": [textos.disco(self.t, d) for d in self.equipo.propios()], "mirando": self.mirando if self.tarea else ""}
 
     def pedido(self, ruta: str, d: dict[str, Any]) -> Any:
         if ruta == "idioma" and d.get("a") in textos.TEXTOS:
             self.idioma = d["a"]
             self.t = self.equipo.t = textos.TEXTOS[self.idioma]
-            return {}
+            return self.palabras()
         if ruta == "mirar":
             return self.mirar(str(d.get("disco")), bool(d.get("otra")))
         return None
 
+    def buscar(self, cual: str) -> None:
+        self.equipo.crudos.pop(cual, None)          # si ahora falla, la respuesta de antes ya no vale
+        self.nombres.update({d["id"]: d["nombre"] for d in self.equipo.propios()})          # si se desconecta, se lo nombra como se lo veía
+        try:
+            r = self.equipo.mirar(cual)
+        except StopIteration:          # lo desconectaron: ya no está entre los discos
+            raise ValueError("sin_disco", self.nombres.get(cual, cual), ", ".join(d["nombre"] for d in self.equipo.propios())) from None
+        r["vistos"] = self.equipo.vistos
+
     def mirar(self, cual: str, otra: bool) -> dict[str, Any]:
         """Empieza a mirar un disco, o cuenta por dónde va. De a uno: dos a la vez se estorban."""
         with self.candado:
+            e = self.equipo
             if self.tarea and self.tarea.lista:
-                tarea, self.tarea = self.tarea, None
-                if tarea.falla:
-                    raise tarea.falla
-            if not self.tarea and (otra or cual not in self.equipo.crudos):
-                if cual not in {x["id"] for x in self.equipo.propios()}:
-                    raise ValueError("sin_disco", cual, "")
-                self.mirando, self.tarea = cual, Tarea(lambda: self.equipo.mirar(cual))
+                self.falla, self.tarea = self.tarea.falla, None
+                if self.falla:
+                    raise self.falla
+            if not self.tarea and (otra or cual not in e.crudos):
+                e.vistos, e.fase = 0, "mirando"
+                self.mirando, self.falla, self.tarea = cual, None, Tarea(lambda: self.buscar(cual))
             if self.tarea:
-                e = self.equipo
-                return {"listo": False, "disco": self.mirando, "fase": self.t["ui"][e.fase], "vistos": self.t["ui"]["vistos"].format(textos.numero(self.t, e.vistos))}
-            return {"listo": True, **self.equipo.informe(cual)}
+                return {"listo": False, "disco": self.mirando, "fase": e.fase, "vistos": e.vistos}
+            return {"listo": True, "vistos": e.crudos[cual].get("vistos", 0), **e.informe(cual)}
 
     def _pedidos(self) -> type[BaseHTTPRequestHandler]:
         ventana = self
@@ -134,7 +153,7 @@ class Ventana:
                 try:
                     self._contestar(json.dumps(ventana.pedido(ruta, json.loads(cuerpo or b"{}"))))
                 except Exception as e:  # noqa: BLE001 - la persona solo ve la ventana: cualquier falla se dice ahí
-                    self._contestar(json.dumps({"error": textos.decir(ventana.t, e)}), codigo=400)
+                    self._contestar(json.dumps({"error": textos.decir({**ventana.t, "error": "{}"}, e)}), codigo=400)
 
         return Pedidos
 

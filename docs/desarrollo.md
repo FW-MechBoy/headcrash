@@ -8,11 +8,10 @@
 | `headcrash/motor.py` | Las reglas. No lee el equipo: trabaja con lo que le pasan, y así se prueba |
 | `headcrash/buscar.py` | Recorre las carpetas, revisa los proyectos de Git y busca copias. Es igual en los dos sistemas |
 | `headcrash/windows.py`, `linux.py` | Qué discos hay de verdad, qué nubes y qué programas de copia |
-| `headcrash/consola.py` | El plato a pantalla completa en la terminal |
-| `headcrash/terminal.py` | Lo que dibuja en la terminal y lee el teclado, en Windows y en Linux |
+| `headcrash/consola.py` | La ciudad a pantalla completa en la terminal, hecha con medios bloques. Solo en Linux: en Windows siempre se abre la ventana |
+| `headcrash/terminal.py` | Lo que manda a la terminal y lee del teclado: cuántos colores hay, solo lo que cambió, y con un tope por segundo para que ande por SSH |
 | `headcrash/ventana.py`, `pagina.html` | La ventana: la sirve la propia máquina, solo para sí misma y con una clave al azar, y se abre en Edge o Chrome |
 | `headcrash/textos.py` | Todo lo que se lee, en español e inglés |
-| `headcrash.cmd` | Abre la ventana en Windows sin instalar |
 | `instalar.cmd`, `instalar.ps1` | El instalador de Windows. Para cambiar de Python hay que actualizar la dirección y la huella SHA-256 |
 | `instalar.sh` | El instalador de Linux |
 | `tests/` | Pruebas con carpetas y repositorios creados al vuelo |

@@ -28,7 +28,7 @@ jobs:
       - name: Lee este equipo de verdad
         shell: bash
         run: |
-          python -X utf8 -m headcrash --consola | tail -30
+          python -X utf8 -m headcrash ${{ runner.os == 'Windows' && 'C:' || '/' }} | tail -30
           python -X utf8 -m headcrash --lang en --list | wc -l
       - name: Se instala en Linux y se saca sin dejar restos
         if: runner.os == 'Linux'

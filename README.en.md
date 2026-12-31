@@ -1,6 +1,6 @@
 <p align="center"><a href="README.md"><img alt="Español" src="https://img.shields.io/badge/Espa%C3%B1ol-1B2233?style=for-the-badge"></a> <a href="README.en.md"><img alt="English" src="https://img.shields.io/badge/English-FF5224?style=for-the-badge"></a></p>
 
-<p align="center"><img src="docs/capturas/portada.en.png" alt="If it dies today. What you would lose if this drive broke right now."></p>
+<p align="center"><img src="docs/capturas/ventana.en.webp" alt="The Headcrash window says 4,312 photos: the drive is a city at night, and the part with no other copy has collapsed"></p>
 
 <h1 align="center">Headcrash</h1>
 
@@ -17,11 +17,9 @@ The name comes from *head crash*: when the head of a hard drive touches the plat
 
 It is free, open source, and needs no accounts or keys. It only reads: it copies and changes nothing, and your data never leaves your machine.
 
-<img src="docs/capturas/ventana.en.png" alt="The Headcrash window: what would be lost, and the drive platter with the uncopied part in orange">
-
 ## How to use it
 
-Pick a drive. Each file ends up in one of three groups:
+Pick a drive. It is drawn as a spinning city, and if you would lose something, that part collapses. Each file ends up in one of three groups:
 
 - **Only here.** I found no other copy: it goes with the drive.
 - **Copied elsewhere.** The same file is on another drive, it is already in the cloud, or it is a Git project with everything pushed.
@@ -29,7 +27,7 @@ Pick a drive. Each file ends up in one of three groups:
 
 Two folders on the same drive do not count as a copy. Neither do C: and D: if they are the same physical drive.
 
-<img src="docs/capturas/donde.en.png" alt="The folders with what would be lost, the projects not pushed, and where the other copy of the rest is">
+<img src="docs/capturas/donde.en.webp" alt="The folders with what would be lost, the size of each one, and the Git projects not pushed">
 
 ## Install it on Windows
 
@@ -38,7 +36,7 @@ Two folders on the same drive do not count as a copy. Neither do C: and D: if th
 
 You don't need Python: the installer downloads the official one from python.org (11 MB), checks that it is the right file and uses it only for this. Then search for **Headcrash** in the Start menu. To remove it: Installed apps, or `instalar.cmd -Quitar`.
 
-You also get the `headcrash` command, to use it from a terminal.
+You also get the `headcrash` command, which opens the same window.
 
 ## Install it on Linux
 
@@ -59,17 +57,19 @@ python -m headcrash
 
 There are no libraries to install. On Linux the command is usually `python3`. It uses the system language; choose with `--lang es` or `--lang en`, and the window has a button for it.
 
-## In the terminal
+## On a Linux server
+
+Without a desktop, the answer shows in the terminal, over SSH too:
 
 ```
 headcrash --console
 ```
 
-The same drive, full screen and over SSH. The arrows pick one, and ENTER checks it.
+The arrows pick one, ENTER checks it and E changes the language.
 
-<img src="docs/capturas/consola.en.png" alt="The Headcrash platter drawn in a terminal, next to what would be lost">
+<img src="docs/capturas/consola.en.png" alt="The same city drawn in a terminal, with what would be lost in large letters">
 
-Or ask directly:
+Or ask directly and get the answer as text. This works on Windows too:
 
 ```
 headcrash C:

@@ -27,6 +27,8 @@ class Equipo:
 
     def leer(self) -> None:
         self.discos = sistema.discos()
+        if not self.propios():
+            raise ValueError("sin_discos")
 
     def propios(self) -> list[dict[str, Any]]:
         return [d for d in self.discos if not d["red"]]
@@ -69,7 +71,8 @@ def mostrar(e: Equipo, cual: str) -> int:
     print("\n" + pintar(f"{u['lema'].upper()}: {nombre['nombre']}", "") + "  " + pintar(nombre["detalle"], "gris"))
     print("  " + "".join(pintar("█", s) for s in i["disco"][::2]) + "\n")
     if not i["perdes"]:
-        print("  " + pintar(u["nada"] if i["hay"] else u["vacio"], "copia"))
+        a = i["respuesta"]
+        print("  " + pintar(f"{a['palabra']} {a['que']}".strip(), "duda" if a["tipo"] == "duda" else "copia") + "".join("\n  " + x for x in a["frases"]))
     else:
         print("  " + pintar(u["perdes"].upper(), "solo") + "  " + pintar(i["bytes"], "gris"))
         ancho = max(len(x["n"]) for x in i["perdes"])
@@ -81,7 +84,7 @@ def mostrar(e: Equipo, cual: str) -> int:
         for c in i["carpetas"][:12]:
             print(f"  {pintar(c['ruta'], '')}\n    {c['que']} {pintar(c['tam'], 'gris')}")
         if len(i["carpetas"]) > 12:
-            print("  " + pintar(u["mas"].format(len(i["carpetas"]) - 12), "gris"))
+            print("  " + pintar(u["mas"].format(textos.numero(e.t, len(i["carpetas"]) - 12)), "gris"))
         print("\n  " + u["consejo"])
     if i["proyectos"]:
         print("\n" + pintar(f"// {u['repos'].upper()}", "solo"))
@@ -111,10 +114,11 @@ def main() -> int:
     p = argparse.ArgumentParser(prog="headcrash", description=a["que"])
     p.add_argument("--version", action="version", version=f"Headcrash {__version__}. {t['consola']['hecho']}: https://github.com/FW-MechBoy/headcrash")
     p.add_argument("--idioma", "--lang", choices=("es", "en"), help=a["idioma"])
-    p.add_argument("--consola", "--console", action="store_true", help=a["consola"])
+    p.add_argument("--consola", "--console", action="store_true", help=argparse.SUPPRESS if WINDOWS else a["consola"])
     p.add_argument("--lista", "--list", action="store_true", help=a["lista"])
     p.add_argument("disco", nargs="?", default="", help=a["disco"])
     d = p.parse_args()
+    d.consola &= not WINDOWS          # en Windows siempre es la ventana
     e = Equipo(t)
     sin_escritorio = not WINDOWS and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
     try:
@@ -136,7 +140,7 @@ def main() -> int:
         return 3
     from .ventana import Ventana
     salida = Ventana(e, idioma, sistema).abrir()
-    return consola.abrir(e) if salida == 2 and terminal.sirve() else salida          # sin navegador, la consola
+    return consola.abrir(e) if salida == 2 and not WINDOWS and terminal.sirve() else salida          # sin navegador, la consola
 
 
 def correr() -> int:

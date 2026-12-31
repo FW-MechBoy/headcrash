@@ -1,6 +1,6 @@
 <p align="center"><a href="README.md"><img alt="Español" src="https://img.shields.io/badge/Espa%C3%B1ol-FF5224?style=for-the-badge"></a> <a href="README.en.md"><img alt="English" src="https://img.shields.io/badge/English-1B2233?style=for-the-badge"></a></p>
 
-<p align="center"><img src="docs/capturas/portada.es.png" alt="Si se muere hoy. Qué perderías si este disco se rompe ahora."></p>
+<p align="center"><img src="docs/capturas/ventana.es.webp" alt="La ventana de Headcrash dice 4.312 fotos: el disco es una ciudad de noche, y se rompió la parte que no tiene otra copia"></p>
 
 <h1 align="center">Headcrash</h1>
 
@@ -17,11 +17,9 @@ El nombre viene de *head crash*: cuando la cabeza de un disco toca el plato y lo
 
 Es gratis, de código abierto y no pide cuentas ni claves. Solo lee: no copia ni cambia nada, y tus datos no salen de tu máquina.
 
-<img src="docs/capturas/ventana.es.png" alt="La ventana de Headcrash: lo que se perdería, y el plato del disco con la parte sin copia en naranja">
-
 ## Cómo se usa
 
-Elegí un disco. Cada archivo queda en uno de tres grupos:
+Elegí un disco. Se dibuja como una ciudad que gira, y si perderías algo, esa parte se rompe. Cada archivo queda en uno de tres grupos:
 
 - **Solo acá.** No encontré otra copia: se va con el disco.
 - **Con otra copia.** Está igual en otro disco, ya subió a la nube, o es un proyecto de Git con todo subido.
@@ -29,7 +27,7 @@ Elegí un disco. Cada archivo queda en uno de tres grupos:
 
 Dos carpetas en el mismo disco no cuentan como copia. C: y D: tampoco, si son el mismo disco por dentro.
 
-<img src="docs/capturas/donde.es.png" alt="Las carpetas con lo que se perdería, los proyectos sin subir y dónde está la otra copia de lo demás">
+<img src="docs/capturas/donde.es.webp" alt="Las carpetas con lo que se perdería, cuánto pesa cada una, y los proyectos de Git sin subir">
 
 ## Instalarlo en Windows
 
@@ -38,7 +36,7 @@ Dos carpetas en el mismo disco no cuentan como copia. C: y D: tampoco, si son el
 
 No hace falta tener Python: el instalador baja el oficial de python.org (11 MB), comprueba que sea el correcto y lo usa solo para esto. Después, buscá **Headcrash** en el menú Inicio. Para sacarlo: Aplicaciones instaladas, o `instalar.cmd -Quitar`.
 
-También queda el comando `headcrash`, para usarlo desde una terminal.
+También queda el comando `headcrash`, que abre la misma ventana.
 
 ## Instalarlo en Linux
 
@@ -59,17 +57,19 @@ python -m headcrash
 
 No hay bibliotecas que instalar. En Linux el comando suele ser `python3`. El idioma es el del sistema; con `--idioma es` o `--idioma en` lo elegís, y en la ventana hay un botón.
 
-## En la terminal
+## En un servidor Linux
+
+Sin escritorio, la respuesta se ve en la terminal, también por SSH:
 
 ```
 headcrash --consola
 ```
 
-El mismo disco, a pantalla completa y por SSH. Con las flechas elegís cuál, y con ENTER lo mira.
+Con las flechas elegís cuál, con ENTER lo mira y con la E cambiás de idioma.
 
-<img src="docs/capturas/consola.es.png" alt="El plato de Headcrash dibujado en una terminal, con lo que se perdería al lado">
+<img src="docs/capturas/consola.es.png" alt="La misma ciudad dibujada en una terminal, con lo que se perdería en grande">
 
-O preguntá directo:
+O preguntá directo, y te contesta en texto. Esto también sirve en Windows:
 
 ```
 headcrash C:

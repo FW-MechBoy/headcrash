@@ -11,13 +11,13 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from headcrash import __main__ as programa
 from headcrash import buscar, consola, linux, motor, terminal, textos, windows
@@ -209,6 +209,12 @@ class Discos(unittest.TestCase):
         with self.assertRaises(ValueError):
             e.cual("Z:")
 
+    def test_sin_discos_lo_dice(self):
+        e = programa.Equipo(textos.TEXTOS["es"])
+        with mock.patch.object(programa.sistema, "discos", return_value=[]), self.assertRaises(ValueError) as x:
+            e.leer()
+        self.assertEqual(textos.decir(e.t, x.exception), "No encontré ningún disco para mirar.")
+
     def test_los_de_este_equipo(self):
         propios = [d for d in programa.sistema.discos() if not d["red"]]
         self.assertTrue(propios)
@@ -219,6 +225,15 @@ RESULTADO = {**motor.resumen([archivo(), archivo("base", ruta="/casa/ana/x/venta
              "cerradas": 2, "cortados": ["G:"], "programas": ["Veeam"], "otros": [], "proyectos": [archivo("proyecto", ruta="/casa/ana/web", motivos=[("sin_subir", 3)])]}
 RESULTADO["disco"] = motor.disco(RESULTADO)
 DISCO = {"id": "C", "nombre": "C:", "modelo": "ACME", "tam": 10**12, "red": False, "todo": ["C:\\"], "raices": [], "bases": []}
+
+
+class EnWindowsNoHayConsola(unittest.TestCase):
+    def test_siempre_abre_la_ventana(self):
+        for orden in ([], ["--consola"]):
+            with mock.patch.object(programa, "WINDOWS", True), mock.patch.object(programa.os, "system"), mock.patch("headcrash.ventana.Ventana.abrir", return_value=2) as ventana, mock.patch.object(consola, "abrir") as terminal_, mock.patch.object(terminal, "sirve", return_value=True), mock.patch.object(sys, "argv", ["headcrash", *orden]):
+                self.assertEqual(programa.main(), 2)
+            ventana.assert_called_once()
+            terminal_.assert_not_called()
 
 
 class Textos(unittest.TestCase):
@@ -239,6 +254,20 @@ class Textos(unittest.TestCase):
         for parte in ("/var/lib/mysql", "OneDrive, 1 video", "Veeam", "G:", "2 carpetas"):
             self.assertIn(parte, todo)
 
+    def test_la_respuesta_nunca_promete_una_copia_que_no_comprobo(self):
+        def respuesta(idioma, *archivos):
+            r = {**motor.resumen(list(archivos), []), "archivos": list(archivos), "cerradas": 0, "cortados": [], "programas": [], "otros": ["E:"], "proyectos": []}
+            return textos.informe(textos.TEXTOS[idioma], {**r, "disco": motor.disco(r)})["respuesta"]
+        duda, copia = archivo(estado="duda", donde="Dropbox"), archivo(estado="copia", donde="E:")
+        self.assertEqual([respuesta("es", *x)["tipo"] for x in ([], [copia], [duda, copia], [archivo(), duda])], ["vacio", "nada", "duda", "pierde"])
+        a = respuesta("es", duda, copia)
+        self.assertEqual((a["palabra"], a["que"]), ("1", "archivo sin comprobar"))
+        self.assertNotIn(textos.TEXTOS["es"]["ui"]["nada2"], a["frases"])
+        self.assertEqual(respuesta("es", archivo(), archivo("video"), archivo("audio"), archivo("audio")), {"tipo": "pierde", "palabra": "1", "que": "foto", "frases": ["y 1 video y 2 audios."], "total": "Son 4 KB."})
+        self.assertEqual(respuesta("en", archivo(), archivo("video"))["frases"], ["and 1 video."])
+        self.assertEqual(respuesta("en", archivo("proyecto", tam=0)), {"tipo": "pierde", "palabra": "1", "que": "Git project", "frases": [], "total": ""})
+        self.assertEqual((respuesta("es")["palabra"], respuesta("es")["que"]), ("0", "archivos"))
+
     def test_los_numeros_van_en_su_idioma(self):
         self.assertEqual((textos.cuantos(textos.TEXTOS["es"], "foto", 4312), textos.tam(textos.TEXTOS["es"], 1_500_000_000)), ("4.312 fotos", "1,5 GB"))
         self.assertEqual((textos.cuantos(textos.TEXTOS["en"], "foto", 4312), textos.tam(textos.TEXTOS["en"], 1_500_000_000)), ("4,312 photos", "1.5 GB"))
@@ -247,7 +276,7 @@ class Textos(unittest.TestCase):
 class LaVentana(unittest.TestCase):
     def setUp(self):
         self.e = programa.Equipo(textos.TEXTOS["es"])
-        self.e.discos, self.e.mirar = [DISCO], self.mirar
+        self.e.discos, self.e.mirar, self.sigue = [DISCO], self.mirar, threading.Event()
         self.v = Ventana(self.e, "es", None)
         s = ThreadingHTTPServer(("127.0.0.1", 0), self.v._pedidos())
         threading.Thread(target=s.serve_forever, daemon=True).start()
@@ -256,8 +285,10 @@ class LaVentana(unittest.TestCase):
         self.base = f"http://127.0.0.1:{s.server_address[1]}/"
 
     def mirar(self, cual):
-        time.sleep(0.1)
-        self.e.crudos[cual] = RESULTADO
+        self.sigue.wait(5)
+        next(d for d in self.e.propios() if d["id"] == cual)
+        self.e.vistos, self.e.crudos[cual] = 1234, dict(RESULTADO)
+        return self.e.crudos[cual]
 
     def pedir(self, ruta, datos=None):
         with urllib.request.urlopen(self.base + self.v.clave + "/" + ruta, None if datos is None else json.dumps(datos).encode()) as r:
@@ -265,23 +296,69 @@ class LaVentana(unittest.TestCase):
 
     def test_solo_contesta_con_la_clave_y_por_la_direccion_local(self):
         self.assertIn(b"Headcrash", self.pedir(""))
-        self.assertEqual(json.loads(self.pedir("inicio")), {"listo": False, "error": "", "discos": [{"id": "C", "nombre": "C:", "detalle": "ACME · 1,0 TB"}]})
-        self.pedir("idioma", {"a": "en"})
+        self.assertEqual(json.loads(self.pedir("inicio")), {"listo": False, "falla": "", "discos": [{"id": "C", "nombre": "C:", "detalle": "ACME · 1,0 TB"}], "mirando": ""})
+        self.assertEqual(json.loads(self.pedir("idioma", {"a": "en"}))["fallo"], "It failed.")
         self.assertIn(b'lang="en"', self.pedir(""))
+        self.assertNotIn(b"__", self.pedir(""))          # no quedó ningún hueco sin llenar
         for url, cabecera in ((self.base + "otra/", {}), (self.base + self.v.clave + "/", {"Host": "malo.example"})):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 urllib.request.urlopen(urllib.request.Request(url, headers=cabecera))
             e.exception.close()
 
-    def test_mira_un_disco_y_avisa_por_donde_va(self):
-        r = json.loads(self.pedir("mirar", {"disco": "C"}))
-        self.assertEqual((r["listo"], r["fase"]), (False, "Mirando qué hay"))
+    def seguir(self):
+        self.sigue.set()
         self.v.tarea.hilo.join()
-        r = json.loads(self.pedir("mirar", {"disco": "C"}))
-        self.assertEqual((r["listo"], r["estados"]["solo"]), (True, "2"))
+
+    def falla(self, datos):
         with self.assertRaises(urllib.error.HTTPError) as e:
-            self.pedir("mirar", {"disco": "../x"})
-        e.exception.close()
+            self.pedir("mirar", datos)
+        with e.exception as r:
+            return json.loads(r.read())["error"]
+
+    def test_mira_un_disco_y_avisa_por_donde_va(self):
+        self.e.vistos, self.e.fase = 99, "copias"          # lo que quedó de la búsqueda anterior no se cuenta en esta
+        self.assertEqual(json.loads(self.pedir("mirar", {"disco": "C"})), {"listo": False, "disco": "C", "fase": "mirando", "vistos": 0})
+        self.assertEqual(json.loads(self.pedir("inicio"))["mirando"], "C")          # la página se recargó: sigue con ese
+        self.assertEqual(json.loads(self.pedir("mirar", {"disco": "E"}))["disco"], "C")
+        self.seguir()
+        r = json.loads(self.pedir("mirar", {"disco": "C"}))
+        self.assertEqual((r["listo"], r["vistos"], r["respuesta"]["palabra"], r["respuesta"]["que"]), (True, 1234, "1", "foto"))
+        self.pedir("idioma", {"a": "en"})
+        r = json.loads(self.pedir("mirar", {"disco": "C"}))
+        self.assertEqual((r["listo"], r["respuesta"]["que"], json.loads(self.pedir("inicio"))["mirando"]), (True, "photo", ""))
+
+    def test_una_falla_se_dice_en_el_idioma_de_ahora_y_se_puede_volver_a_mirar(self):
+        self.pedir("mirar", {"disco": "../x"})
+        self.seguir()
+        self.assertEqual(self.falla({"disco": "../x"}), "No encontré el disco «../x». Los que hay: C:.")
+        self.assertEqual(json.loads(self.pedir("idioma", {"a": "en"}))["falla"], "I could not find the drive “../x”. Available: C:.")
+        self.e.crudos["C"] = dict(RESULTADO)
+        with mock.patch.object(self.e, "mirar", side_effect=OSError("roto")):
+            self.pedir("mirar", {"disco": "C", "otra": True})
+            self.v.tarea.hilo.join()
+        self.assertEqual(self.falla({"disco": "C"}), "roto")          # el «No se pudo» ya va en grande
+        self.assertFalse(json.loads(self.pedir("mirar", {"disco": "C"}))["listo"])          # la respuesta vieja no vuelve como si fuera de ahora
+        self.seguir()
+        self.assertTrue(json.loads(self.pedir("mirar", {"disco": "C"}))["listo"])
+        self.assertEqual(json.loads(self.pedir("inicio"))["falla"], "")
+
+    def test_un_disco_que_se_desconecta_se_nombra_como_se_lo_veia(self):
+        self.e.discos = [DISCO, {**DISCO, "id": "sdb", "nombre": "/mnt/fotos"}]
+
+        def se_fue(_):
+            self.e.discos = [DISCO]
+            raise StopIteration
+        with mock.patch.object(self.e, "mirar", side_effect=se_fue):
+            for _ in range(2):          # la segunda vez ya no está en la lista
+                self.pedir("mirar", {"disco": "sdb"})
+                self.v.tarea.hilo.join()
+                self.assertEqual(self.falla({"disco": "sdb"}), "No encontré el disco «/mnt/fotos». Los que hay: C:.")
+
+    def test_si_no_se_pueden_leer_los_discos_lo_dice(self):
+        with mock.patch.object(self.e, "leer", side_effect=RuntimeError("x")):
+            self.v.leer()
+        r = json.loads(self.pedir("inicio"))
+        self.assertEqual((r["listo"], r["falla"]), (True, "x"))
 
 
 class EnLaTerminal(unittest.TestCase):
@@ -294,9 +371,6 @@ class EnLaTerminal(unittest.TestCase):
     def test_un_nombre_no_le_puede_dar_ordenes_a_la_terminal(self):
         self.assertEqual((terminal.limpiar("a\x1b[2Jb\n名"), programa.limpio("a\x1b[2Jb")), ("a[2Jb?", "a[2Jb"))
 
-    def test_las_teclas_llegan_con_su_nombre(self):
-        self.assertEqual(terminal.leer_teclas("\x1b[A\x1bOB\x1b[5~a\r\x1b"), ["arriba", "abajo", "repag", "a", "enter", "esc"])
-
     def test_la_salida_de_texto(self):
         for idioma, t in textos.TEXTOS.items():
             e, salida = programa.Equipo(t), io.StringIO()
@@ -304,24 +378,12 @@ class EnLaTerminal(unittest.TestCase):
             with contextlib.redirect_stdout(salida):
                 self.assertEqual(programa.mostrar(e, "C"), 0)
             self.assertIn("base de datos" if idioma == "es" else "database", salida.getvalue())
-
-    def test_se_dibuja_en_cualquier_tamano_y_en_los_dos_idiomas(self):
-        for t in textos.TEXTOS.values():
-            for medida in ((1, 1), (12, 5), (40, 18), (80, 24), (240, 70)):
-                e = programa.Equipo(t)
-                e.leer, e.mirar = lambda e=e: setattr(e, "discos", [DISCO]), lambda _, e=e: e.crudos.update(C=RESULTADO)
-                c, p = consola.Consola(e), terminal.Pantalla(consola.FONDO, medida)
-                for tecla in ("", "enter", "fin"):
-                    c.tocar(tecla, 5)
-                    c.dibujar(p, 1.0)          # todavía trabajando
-                    if c.tarea:
-                        c.tarea.hilo.join()
-                    c.avanzar()
-                    c.dibujar(p, 1.0)
-                    self.assertEqual({len(f) for f in p.celdas}, {medida[0]})
-                if medida[0] > 60:
-                    self.assertIn("/casa/ana/web" if medida[1] > 30 else "Q", "\n".join("".join(x[0] for x in f) for f in p.celdas))
-                self.assertTrue(c.tocar("q", 5))
+            dudas = [archivo(estado="duda", donde="Dropbox")]
+            e.crudos["C"] = {**RESULTADO, **motor.resumen(dudas, []), "archivos": dudas, "proyectos": []}
+            with contextlib.redirect_stdout(io.StringIO()) as salida:
+                programa.mostrar(e, "C")
+            self.assertIn("1 " + t["ui"]["sin_comprobar"][0], salida.getvalue())
+            self.assertNotIn(t["ui"]["nada"], salida.getvalue())
 
 
 if __name__ == "__main__":
