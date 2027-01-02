@@ -30,6 +30,21 @@ jobs:
         run: |
           python -X utf8 -m headcrash ${{ runner.os == 'Windows' && 'C:' || '/' }} | tail -30
           python -X utf8 -m headcrash --lang en --list | wc -l
+      - name: Una carpeta de red de verdad, de este equipo y de otro
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qqy install nfs-kernel-server >/dev/null
+          mkdir -p /tmp/mia /tmp/red && head -c 200000 /dev/urandom > /tmp/mia/tesis.pdf
+          sudo mkdir /srv/red && sudo cp /tmp/mia/tesis.pdf /srv/red
+          echo '/srv/red *(ro,insecure,no_subtree_check)' | sudo tee /etc/exports && sudo exportfs -ra
+          sudo mount -t nfs localhost:/srv/red /tmp/red
+          sudo env PYTHONPATH=. LD_LIBRARY_PATH="$LD_LIBRARY_PATH" "$(which python)" -B tests/red_de_verdad.py propia
+          sudo umount /tmp/red
+          # el otro equipo: una red aparte, donde la dirección del servidor no es la propia
+          sudo ip netns add otro && sudo ip link add de-aca type veth peer name de-alla netns otro
+          sudo ip addr add 10.99.0.1/24 dev de-aca && sudo ip link set de-aca up
+          sudo ip -n otro addr add 10.99.0.2/24 dev de-alla && sudo ip -n otro link set de-alla up
+          sudo ip netns exec otro env PYTHONPATH=. LD_LIBRARY_PATH="$LD_LIBRARY_PATH" sh -ec "mount -t nfs 10.99.0.1:/srv/red /tmp/red; '$(which python)' -B tests/red_de_verdad.py otra"
       - name: Se instala en Linux y se saca sin dejar restos
         if: runner.os == 'Linux'
         run: |

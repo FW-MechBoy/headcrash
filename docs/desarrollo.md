@@ -25,7 +25,7 @@ pip install ruff==0.17.8
 ruff check .
 ```
 
-GitHub las corre en Windows y en Linux en cada cambio, junto con el programa leyendo la máquina de verdad, el instalador de los dos sistemas y cuatro distribuciones: Fedora, Rocky, Arch y Debian.
+GitHub las corre en Windows y en Linux en cada cambio, junto con el programa leyendo la máquina de verdad, una carpeta de red real en Linux, el instalador de los dos sistemas y cuatro distribuciones: Fedora, Rocky, Arch y Debian.
 
 ## Reglas
 
