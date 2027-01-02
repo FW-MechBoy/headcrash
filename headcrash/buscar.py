@@ -1,15 +1,18 @@
 """Recorre las carpetas y busca copias. Es igual en Windows y en Linux; lo que cambia lo sabe cada sistema. Solo lee."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from itertools import chain
 from typing import Any
 from urllib.request import url2pathname
@@ -168,6 +171,19 @@ def leer_proyecto(carpeta: str, otro_disco: Callable[[str], bool]) -> dict[str, 
     apartados = _git(carpeta, "stash", "list", "--format=%H")
     return {"remoto": lejos, "sin_subir": None if subidos is None else int(subidos), "cambios": None if cambios is None else cambios.count("\0"), "tocados": [x[3:] for x in (cambios or "").split("\0") if x], "apartados": len((apartados or "").split()),
             "archivos": set(filter(None, (_git(carpeta, "ls-files", "-z") or "").split("\0")))}
+
+
+@lru_cache(None)
+def esta_pc(servidor: str) -> bool:
+    """Si una carpeta de red la comparte esta misma computadora. Solo una dirección propia se puede ocupar."""
+    if not servidor or servidor.lower() in ("wsl$", "wsl.localhost"):          # sin nombre, el sistema contestaría con esta PC
+        return bool(servidor)
+    with contextlib.suppress(OSError, UnicodeError):
+        for familia, *_, direccion in socket.getaddrinfo(servidor, 0, type=socket.SOCK_DGRAM):
+            with contextlib.suppress(OSError), socket.socket(familia, socket.SOCK_DGRAM) as s:
+                s.bind(direccion)
+                return True
+    return False
 
 
 def _local(url: str) -> bool:

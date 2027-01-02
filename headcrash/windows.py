@@ -14,7 +14,7 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
-from . import motor
+from . import buscar, motor
 
 try:
     import winreg
@@ -82,8 +82,17 @@ class _Dependencia(ctypes.Structure):
     _fields_ = [("tipo", wintypes.DWORD * 2), ("formato", ctypes.c_byte * 20), ("nivel", wintypes.DWORD), ("aparato", wintypes.LPWSTR), ("anfitrion", wintypes.LPWSTR), ("volumen", wintypes.LPWSTR), ("ruta", wintypes.LPWSTR)]
 
 
+def _servidor(ruta: str) -> str:
+    """La computadora de una carpeta de red, como \\\\nas\\fotos o una letra conectada a ella."""
+    if re.fullmatch(r"[A-Za-z]:", ruta):
+        nombre, n = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        ruta = nombre.value if not ctypes.WinDLL("mpr").WNetGetConnectionW(ruta, nombre, ctypes.byref(n)) else ""
+    m = re.match(r"\\\\(?:\?\\UNC\\)?(?!\.\\)([^\\?@]+)", ruta, re.IGNORECASE)
+    return m[1] if m else ""
+
+
 def _anfitriones(volumen: str) -> list[str | None]:
-    """Los volúmenes que guardan los archivos de un disco virtual: pueden ser varios si uno depende de otro. None es la red, y vacío, que no se sabe."""
+    """Los volúmenes que guardan los archivos de un disco virtual: pueden ser varios si uno depende de otro. None es otra computadora de la red, y vacío, que no se sabe."""
     datos = ctypes.create_string_buffer(8192)
     struct.pack_into("<I", datos, 0, 2)
     with contextlib.suppress(OSError), _abierto(volumen) as h:
@@ -91,7 +100,8 @@ def _anfitriones(volumen: str) -> list[str | None]:
         pedir.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
         if h and not pedir(h, 1, len(datos), datos, None):
             partes = (_Dependencia * struct.unpack_from("<I", datos, 4)[0]).from_buffer(datos, 8)
-            return [None if p.tipo[0] & 8 else (p.anfitrion or "")[4:].rstrip("\\") for p in partes]
+            # la marca de «remoto» no sirve: con el archivo en una carpeta de red, Windows 11 no la pone
+            return [("" if buscar.esta_pc(s) else None) if (s := _servidor(p.anfitrion or "")) else (p.anfitrion or "")[4:].rstrip("\\") for p in partes]
     return []
 
 
@@ -131,7 +141,8 @@ def discos() -> list[dict[str, Any]]:
         if not mapa >> i & 1 or (clase := k.GetDriveTypeW(raiz)) == CD:
             continue
         if clase == RED:
-            red.append({"id": raiz, "nombre": raiz[:2], "modelo": "", "tam": 0, "red": True, "todo": [raiz], "raices": [], "bases": []})
+            if not buscar.esta_pc(_servidor(raiz[:2])):          # si la comparte esta PC, son los mismos discos de acá
+                red.append({"id": raiz, "nombre": raiz[:2], "modelo": "", "tam": 0, "red": True, "todo": [raiz], "raices": [], "bases": []})
         elif ids := _fisicos(f"{letra}:") or (leer_discos(_pedir(f"{letra}:", 0x560000)) if letra == del_sistema else None):          # si no se sabe en qué disco está, no sirve como prueba de copia; el de Windows se muestra igual
             grupos.setdefault(ids, []).append(letra)
     juntos: list[tuple[set[int], list[str]]] = []
@@ -174,7 +185,9 @@ def _del_sistema(raiz: str) -> list[str]:
 
 def otro_disco(ruta: str, disco: dict[str, Any]) -> bool:
     letra = os.path.splitdrive(os.path.abspath(ruta))[0].upper()
-    return bool(letra) and letra + "\\" not in disco["todo"]
+    if not letra or letra + "\\" in disco["todo"] or buscar.esta_pc(_servidor(letra)):
+        return False
+    return len(letra) > 2 or not os.path.exists(letra + "\\") or any(letra + "\\" in d["todo"] for d in discos())          # conectado pero sin saber en qué disco está: no sirve como prueba
 
 
 def _claves(raiz: Any, donde: str, vista: int = 0) -> list[dict[str, Any]]:

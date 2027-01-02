@@ -25,7 +25,7 @@ Pick a drive. It is drawn as a spinning city, and if you would lose something, t
 - **Copied elsewhere.** The same file is on another drive, it is already in the cloud, or it is a Git project with everything pushed.
 - **Could not confirm.** It is in a synced folder, but nothing confirms it finished uploading.
 
-Two folders on the same drive do not count as a copy. Neither do C: and D: if they are the same physical drive, nor a virtual disk (VHD) whose file is on it.
+Two folders on the same drive do not count as a copy. Neither do C: and D: if they are the same physical drive, nor a virtual disk (VHD) whose file is on it, nor a network folder shared by this same PC.
 
 <img src="docs/capturas/donde.en.webp" alt="The folders with what would be lost, the size of each one, and the Git projects not pushed">
 
@@ -97,6 +97,7 @@ It works on Windows 10, 11 and Server 2016 onwards, and on Linux with Python 3.9
 - **It can't see what is only on the web**, like Google Photos or iCloud, or a drive that is not plugged in.
 - **Inside a virtual machine it can't see the real drives.** Two separate drives there may be the same one underneath.
 - **If it can't tell where a virtual disk is stored, it doesn't list it** or count it as a copy.
+- **It can't see which drive is behind another computer's network folder.** If that computer is a virtual machine running on this PC, it counts as a different one.
 - **A running database needs its own backup.** It tells you where the database is, not whether the backup works.
 - **To be fast it compares the start, the middle and the end of each file**, not all of it.
 - **What your user can't open is not counted**, and it tells you how many folders that was.

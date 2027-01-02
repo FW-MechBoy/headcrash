@@ -10,6 +10,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 
+from . import buscar
+
 EN_RED = re.compile(r"^(nfs4?|cifs|smb3|smbfs|fuse\.sshfs|fuse\.rclone|davfs|fuse\.davfs2?|ceph|glusterfs|fuse\.glusterfs|9p|virtiofs)$")
 DEL_SISTEMA = {"bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32", "lost+found", "media", "mnt", "opt", "proc", "root", "run", "sbin", "snap", "srv", "sys", "tmp", "usr", "var", "init", "nix", "gnu", "afs"}
 SERVIDORES = (("MySQL / MariaDB", "/var/lib/mysql"), ("PostgreSQL", "/var/lib/postgresql"), ("PostgreSQL", "/var/lib/pgsql"), ("PostgreSQL", "/var/lib/postgres/data"), ("MongoDB", "/var/lib/mongodb"), ("MongoDB", "/var/lib/mongo"), ("SQL Server", "/var/opt/mssql/data"),
@@ -51,14 +53,21 @@ def fisicos(fuente: str, bloques: Path = Path("/sys/class/block")) -> frozenset[
     return frozenset({aqui.resolve().parent.name if (aqui / "partition").exists() else nombre})
 
 
+def _de_esta_pc(m: dict[str, str]) -> bool:
+    """Si es una carpeta de red que comparte esta misma computadora."""
+    if m["tipo"] == "9p" and "microsoft" in _texto("/proc/sys/kernel/osrelease").lower():          # en WSL, C: es el mismo disco donde vive este Linux
+        return True
+    s = re.match(r"(?:\w+:(?=//))?(?://)?(?:[^@/]*@)?(?:\[(.+?)\]|([^:/]+))", m["fuente"])
+    return bool(EN_RED.match(m["tipo"]) and m["tipo"] not in ("9p", "virtiofs", "fuse.rclone") and s and buscar.esta_pc(s[1] or s[2]))
+
+
 def discos() -> list[dict[str, Any]]:
     """Los discos físicos, con lo que tienen montado. / y /home pueden ser el mismo disco."""
-    wsl = "microsoft" in _texto("/proc/sys/kernel/osrelease").lower()
     grupos: list[tuple[set[str], list[str]]] = []
     red = []
     for m in leer_montajes(_texto("/proc/self/mountinfo")):
         if EN_RED.match(m["tipo"]):
-            if not (wsl and m["tipo"] == "9p"):          # en WSL, C: es el mismo disco donde vive este Linux
+            if not _de_esta_pc(m):
                 red.append({"id": m["donde"], "nombre": m["donde"], "modelo": m["fuente"], "tam": 0, "red": True, "todo": [m["donde"]], "raices": [], "bases": []})
             continue
         ids = set(fisicos(m["fuente"])) if m["fuente"].startswith("/dev/") else {f"zfs:{m['fuente'].split('/')[0]}"} if m["tipo"] == "zfs" else set()
@@ -105,8 +114,9 @@ def _de_la_raiz() -> list[str]:
 
 def otro_disco(ruta: str, disco: dict[str, Any]) -> bool:
     """Si esa carpeta está montada desde otro lado."""
-    suya = max((x for d in (disco, *discos()) for x in d["todo"] if (os.path.realpath(ruta) + "/").startswith(x.rstrip("/") + "/")), key=len, default="/")
-    return suya not in disco["todo"]
+    propias = [m["donde"] for m in leer_montajes(_texto("/proc/self/mountinfo")) if _de_esta_pc(m)]
+    suya = max((x for d in (disco, *discos(), {"todo": propias}) for x in d["todo"] if (os.path.realpath(ruta) + "/").startswith(x.rstrip("/") + "/")), key=len, default="/")
+    return suya not in disco["todo"] and suya not in propias
 
 
 def nubes() -> list[tuple[str, str]]:

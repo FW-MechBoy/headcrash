@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -199,6 +200,37 @@ class Discos(unittest.TestCase):
             self.assertEqual(windows._fisicos("Y:"), frozenset(), "si falta saber dónde está una parte, no sirve como prueba")
             self.assertEqual(windows._fisicos("Z:"), {windows.EN_RED}, "su archivo está en la red: no se pierde con ningún disco de acá")
 
+    def test_reconoce_una_carpeta_de_red_de_esta_misma_pc(self):
+        for servidor, es in (("localhost", True), ("127.0.0.1", True), (socket.gethostname(), True), ("WSL$", True), ("", False), ("192.0.2.1", False), ("no-existe.invalid", False)):
+            self.assertEqual(buscar.esta_pc(servidor), es, servidor)
+        for ruta, servidor in ((r"\\nas\fotos", "nas"), ("\\\\?\\UNC\\nas\\fotos", "nas"), (r"\\nas@SSL\web", "nas"), ("\\\\?\\Volume{c}\\", ""), ("\\\\.\\C:", ""), ("", "")):
+            self.assertEqual(windows._servidor(ruta), servidor, ruta)
+        with mock.patch.object(buscar, "esta_pc", "yo".__eq__), mock.patch.object(linux, "_texto", return_value=""):
+            for tipo, fuente, es in (("nfs4", "yo:/datos", True), ("nfs4", "[yo]:/datos", True), ("cifs", "//yo/datos", True), ("fuse.sshfs", "ana@yo:", True), ("davfs", "https://yo/datos", True), ("nfs4", "nas:/yo", False), ("cifs", "//nas/yo", False), ("fuse.rclone", "yo:", False), ("virtiofs", "yo", False), ("ext4", "yo", False)):
+                self.assertEqual(linux._de_esta_pc({"tipo": tipo, "fuente": fuente}), es, fuente)
+
+    def test_linux_una_carpeta_de_red_propia_no_es_otro_disco(self):
+        montajes = "1 0 0:9 / /nas rw - nfs4 nas:/fotos rw\n2 1 0:8 / /eco rw - nfs4 yo:/datos rw\n"
+        with mock.patch.object(buscar, "esta_pc", "yo".__eq__), mock.patch.object(linux, "_texto", lambda r: montajes if r.endswith("mountinfo") else ""), mock.patch.object(linux.os.path, "realpath", str):
+            self.assertEqual([d["id"] for d in linux.discos() if d["red"]], ["/nas"])
+            self.assertEqual([linux.otro_disco(r, {"todo": ["/datos"]}) for r in ("/nas/web.git", "/eco/web.git")], [True, False])
+
+    @unittest.skipUnless(os.name == "nt", "conecta una carpeta de red de Windows")
+    def test_windows_una_carpeta_de_red_de_esta_pc_no_es_otro_disco(self):
+        letra = next(f"{x}:" for x in "ZYXWVUTSRQ" if not os.path.exists(f"{x}:\\"))
+        ruta = rf"\\localhost\{os.environ['SystemDrive'][0]}$"
+        if subprocess.run(["net", "use", letra, ruta, "/persistent:no"], check=False, capture_output=True).returncode:
+            self.skipTest("esta PC no comparte sus discos")
+        try:
+            lugares = [x for d in windows.discos() for x in d["todo"]]
+            self.assertNotIn(letra + "\\", lugares)
+            self.assertEqual([windows.otro_disco(r, windows.discos()[0]) for r in (letra + r"\web.git", ruta + r"\web.git")], [False, False])
+            with mock.patch.object(buscar, "esta_pc", return_value=False):          # la misma carpeta, si fuera de otra computadora
+                self.assertIn(letra + "\\", [x for d in windows.discos() if d["red"] for x in d["todo"]])
+                self.assertEqual([windows.otro_disco(r, windows.discos()[0]) for r in (letra + r"\web.git", ruta + r"\web.git")], [True, True])
+        finally:
+            subprocess.run(["net", "use", letra, "/delete", "/y"], check=True, capture_output=True)
+
     @unittest.skipUnless(os.name == "nt", "lee los discos de Windows")
     def test_windows_muestra_su_disco_aunque_sea_virtual_y_no_sepa_donde_esta(self):
         with mock.patch.multiple(windows, _es_virtual=lambda _: True, _anfitriones=lambda _: []):
@@ -208,6 +240,7 @@ class Discos(unittest.TestCase):
     def test_windows_junta_un_disco_virtual_de_verdad(self):
         with tempfile.TemporaryDirectory() as d:
             vhd, guion = os.path.join(os.path.realpath(d), "prueba.vhd"), Path(d, "guion.txt")
+            por_red = rf"\\localhost\{vhd[0]}${vhd[2:]}"
 
             guion.write_text(f'create vdisk file="{vhd}" maximum=64 type=expandable\nselect vdisk file="{vhd}"\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick\nassign\n', encoding="ascii")
             antes = {x for g in windows.discos() for x in g["todo"]}
@@ -219,6 +252,16 @@ class Discos(unittest.TestCase):
             finally:
                 # no con diskpart: Microsoft pide 15 segundos entre dos usos seguidos
                 subprocess.run(["powershell", "-NoProfile", "-Command", f"Dismount-DiskImage -ImagePath '{vhd}' -ErrorAction Stop"], check=True)
+            # el mismo archivo, pero abierto desde una carpeta de red de esta PC
+            subprocess.run(["powershell", "-NoProfile", "-Command", f"Mount-DiskImage -ImagePath '{por_red}' -ErrorAction Stop"], check=True)
+            try:
+                letra = next(f"{x}:" for x in "DEFGHIJKLMNOPQRSTUVWXYZ" if os.path.exists(f"{x}:\\") and f"{x}:\\" not in antes)
+                self.assertEqual(windows._anfitriones(letra), [""])
+                self.assertNotIn(letra + "\\", [x for g in windows.discos() for x in g["todo"]])
+                with mock.patch.object(buscar, "esta_pc", return_value=False):
+                    self.assertEqual(windows._fisicos(letra), {windows.EN_RED})
+            finally:
+                subprocess.run(["powershell", "-NoProfile", "-Command", f"Dismount-DiskImage -ImagePath '{por_red}' -ErrorAction Stop"], check=True)
 
     def test_linux_lee_los_montajes_sin_repetir(self):
         r = linux.leer_montajes("1 0 8:2 / / rw - ext4 /dev/sda2 rw\n2 1 8:2 / /var/x rw shared:1 - ext4 /dev/sda2 rw\n3 1 8:17 / /media/Mis\\040fotos rw - ext4 /dev/sdb1 rw\n4 1 0:9 / /nas rw - nfs4 nas:/fotos rw\nbasura\n")
